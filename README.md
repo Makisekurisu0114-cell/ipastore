@@ -25,6 +25,6 @@ cd IPAStore
 ## 数据存储位置
 
 - 订阅源列表与缓存: `Documents/Sources.plist`
-- 安装登记: `Documents/IPARecords.plist`
+- 已下载登记: `Documents/IPARecords.plist`
 - 下载暂存: `Documents/IPADownloads/`
-- 安装收件箱: `Documents/InstallInbox/`
+- IPA 归档: `Documents/InstallInbox/`
