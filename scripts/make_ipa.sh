@@ -24,6 +24,7 @@ xcodebuild -project "${PROJECT_NAME}.xcodeproj" \
            -configuration Release \
            -destination 'generic/platform=iOS' \
            -derivedDataPath "${BUILD_DIR}" \
+           ASSETCATALOG_COMPILER_APPICON_NAME=ipastore \
            CODE_SIGNING_ALLOWED=NO \
            CODE_SIGNING_REQUIRED=NO \
            build

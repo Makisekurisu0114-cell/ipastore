@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+    <clipPath id="ios-squircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="228" ry="228" />
+    </clipPath>
+
+    
+    <linearGradient id="bg-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A192F" />
+      <stop offset="45%" stop-color="#0D3B8C" />
+      <stop offset="100%" stop-color="#2E1A6B" />
+    </linearGradient>
+
+    
+    <radialGradient id="glow-cyan" cx="22%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.75" />
+      <stop offset="55%" stop-color="#007AFF" stop-opacity="0.25" />
+      <stop offset="100%" stop-color="#007AFF" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <radialGradient id="glow-violet" cx="82%" cy="85%" r="55%">
+      <stop offset="0%" stop-color="#AF52DE" stop-opacity="0.7" />
+      <stop offset="60%" stop-color="#5856D6" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#5856D6" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="glass-fill" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42" />
+      <stop offset="40%" stop-color="#FFFFFF" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#80D8FF" stop-opacity="0.08" />
+    </linearGradient>
+
+    
+    <linearGradient id="glass-stroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9" />
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.35" />
+      <stop offset="70%" stop-color="#70D6FF" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.6" />
+    </linearGradient>
+
+    
+    <linearGradient id="symbol-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1" />
+      <stop offset="100%" stop-color="#D6F0FF" stop-opacity="0.88" />
+    </linearGradient>
+
+    
+    <linearGradient id="feed-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34C759" />
+      <stop offset="50%" stop-color="#00E5FF" />
+      <stop offset="100%" stop-color="#FFFFFF" />
+    </linearGradient>
+
+    
+    <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#040B1A" flood-opacity="0.45" />
+    </filter>
+
+    
+    <filter id="neon-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="12" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  
+  <g clip-path="url(#ios-squircle)">
+    
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#bg-gradient)" />
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#glow-cyan)" />
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#glow-violet)" />
+
+    
+    <ellipse cx="512" cy="-40" rx="680" ry="340" fill="#FFFFFF" opacity="0.08" />
+
+    
+    <g filter="url(#soft-shadow)">
+      <rect x="148" y="148" width="728" height="728" rx="180" ry="180" fill="url(#glass-fill)" stroke="url(#glass-stroke)" stroke-width="6" />
+    </g>
+
+    
+    <g filter="url(#soft-shadow)">
+      
+      <path d="M512 248
+               L724 370
+               C740 379 750 396 750 414
+               L750 610
+               C750 628 740 645 724 654
+               L512 776
+               C496 785 476 785 460 776
+               L299 683
+               C283 674 274 657 274 639
+               L274 414
+               C274 396 283 379 299 370
+               L460 277
+               C476 268 496 268 512 248 Z" transform="translate(0, 6)" fill="rgba(255,255,255,0.12)" stroke="url(#symbol-grad)" stroke-width="26" stroke-linejoin="round" />
+
+      
+      <path d="M292 394 L512 518 L732 394" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" />
+
+      
+      <path d="M512 372 L512 624" fill="none" stroke="url(#symbol-grad)" stroke-width="44" stroke-linecap="round" />
+      <path d="M412 536 L512 636 L612 536" fill="none" stroke="url(#symbol-grad)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+
+    
+    <g transform="translate(656, 200)" filter="url(#neon-glow)">
+      
+      <circle cx="48" cy="128" r="24" fill="#00E5FF" />
+      <circle cx="48" cy="128" r="12" fill="#FFFFFF" />
+
+      
+      <path d="M48 64 A64 64 0 0 1 112 128" fill="none" stroke="url(#feed-grad)" stroke-width="22" stroke-linecap="round" />
+
+      
+      <path d="M48 10 A118 118 0 0 1 166 128" fill="none" stroke="url(#feed-grad)" stroke-width="22" stroke-linecap="round" opacity="0.9" />
+    </g>
+
+    
+    <rect x="6" y="6" width="1012" height="1012" rx="224" ry="224" fill="none" stroke="url(#glass-stroke)" stroke-width="12" opacity="0.65" />
+  </g>
+</svg>
