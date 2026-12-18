@@ -11,6 +11,16 @@ enum ZipInspector {
         let uncompressedSize: UInt64
     }
 
+    /// 中央目录条目的完整信息, 供解压器使用。
+    struct DetailedEntry {
+        let name: String
+        let compressedSize: UInt64
+        let uncompressedSize: UInt64
+        let crc32: UInt32
+        let compressionMethod: UInt16
+        let localHeaderOffset: UInt64
+    }
+
     enum ZipError: LocalizedError {
         case notAZipFile
         case centralDirectoryNotFound
@@ -40,6 +50,15 @@ enum ZipInspector {
 
     /// 列出 ZIP 内全部条目名称与大小。
     static func entries(at url: URL) throws -> [Entry] {
+        try detailedEntries(at: url).map {
+            Entry(name: $0.name,
+                  compressedSize: $0.compressedSize,
+                  uncompressedSize: $0.uncompressedSize)
+        }
+    }
+
+    /// 列出 ZIP 内全部条目的完整信息 (含 CRC32、压缩方式与本地头偏移)。
+    static func detailedEntries(at url: URL) throws -> [DetailedEntry] {
         let bytes = try readCentralDirectoryBytes(at: url)
         return try parseCentralDirectory(bytes)
     }
@@ -180,9 +199,9 @@ enum ZipInspector {
     }
 
     /// 解析中央目录字节, 产出条目列表。
-    private static func parseCentralDirectory(_ data: Data) throws -> [Entry] {
+    private static func parseCentralDirectory(_ data: Data) throws -> [DetailedEntry] {
         let bytes = [UInt8](data)
-        var entries: [Entry] = []
+        var entries: [DetailedEntry] = []
         var reader = ByteReader(bytes)
 
         while reader.offset + 46 <= bytes.count {
@@ -193,10 +212,10 @@ enum ZipInspector {
             reader.skip(2)  // 创建版本
             reader.skip(2)  // 需要版本
             reader.skip(2)  // 通用标志位
-            reader.skip(2)  // 压缩方法
+            let compressionMethod = reader.u16()
             reader.skip(2)  // 修改时间
             reader.skip(2)  // 修改日期
-            reader.skip(4)  // CRC32
+            let crc = reader.u32()
             let compressedSize = UInt64(reader.u32())
             let uncompressedSize = UInt64(reader.u32())
             let nameLength = Int(reader.u16())
@@ -205,7 +224,7 @@ enum ZipInspector {
             reader.skip(2)  // 文件磁盘起始号
             reader.skip(2)  // 内部属性
             reader.skip(4)  // 外部属性
-            reader.skip(4)  // 本地头偏移
+            let localHeaderOffset = UInt64(reader.u32())
 
             guard reader.offset + nameLength + extraLength + commentLength <= bytes.count else {
                 throw ZipError.centralDirectoryCorrupted
@@ -214,9 +233,12 @@ enum ZipInspector {
             let name = String(decoding: nameBytes, as: UTF8.self)
             reader.skip(nameLength + extraLength + commentLength)
 
-            entries.append(Entry(name: name,
-                                 compressedSize: compressedSize,
-                                 uncompressedSize: uncompressedSize))
+            entries.append(DetailedEntry(name: name,
+                                         compressedSize: compressedSize,
+                                         uncompressedSize: uncompressedSize,
+                                         crc32: crc,
+                                         compressionMethod: compressionMethod,
+                                         localHeaderOffset: localHeaderOffset))
         }
 
         guard !entries.isEmpty else { throw ZipError.centralDirectoryCorrupted }

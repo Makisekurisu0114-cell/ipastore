@@ -31,7 +31,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
         let installsNavigation = UINavigationController(rootViewController: DownloadsViewController())
         installsNavigation.tabBarItem = UITabBarItem(
-            title: "安装",
+            title: "已下载",
             image: UIImage(systemName: "arrow.down.circle"),
             tag: 1
         )
