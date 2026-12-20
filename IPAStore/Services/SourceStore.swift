@@ -40,7 +40,23 @@ final class SourceStore {
         var cachedData: Data?
     }
 
+    /// 供搜索和列表展示使用的预索引应用条目。
+    struct IndexedApp {
+        let app: StoreApp
+        let sourceName: String
+        let sourceURL: URL
+        let lowerName: String
+        let lowerBundleID: String
+        let searchHaystack: String
+    }
+
     private(set) var sources: [StoredSource] = []
+
+    /// 内存解码与检索索引缓存, 避免大源 (上万应用) 在滚动或搜索时反复 JSON 解码。
+    private let cacheLock = NSLock()
+    private var decodedCache: [URL: AltStoreSource] = [:]
+    private var indexedCache: [URL: [IndexedApp]] = [:]
+    private var allIndexedCache: [IndexedApp]?
 
     private init() {
         loadFromDisk()
@@ -61,14 +77,144 @@ final class SourceStore {
     }
 
     func decodedSource(for stored: StoredSource) -> AltStoreSource? {
+        cacheLock.lock()
+        if let cached = decodedCache[stored.url] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
         guard let data = stored.cachedData else { return nil }
         let decoder = JSONDecoder()
         decoder.userInfo[AltStoreSource.sourceURLKey] = stored.url
-        do {
-            return try decoder.decode(AltStoreSource.self, from: data)
-        } catch {
+        guard let decoded = try? decoder.decode(AltStoreSource.self, from: data) else {
             return nil
         }
+
+        cacheLock.lock()
+        decodedCache[stored.url] = decoded
+        cacheLock.unlock()
+        return decoded
+    }
+
+    func indexedApps(for stored: StoredSource) -> [IndexedApp] {
+        cacheLock.lock()
+        if let cached = indexedCache[stored.url] {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+
+        let list = apps(for: stored).map { makeIndexedApp($0, sourceName: stored.name, sourceURL: stored.url) }
+        cacheLock.lock()
+        indexedCache[stored.url] = list
+        cacheLock.unlock()
+        return list
+    }
+
+    /// 获取全部已订阅源的聚合检索索引 (可在后台线程安全调用)。
+    func allIndexedApps(snapshot: [StoredSource]? = nil) -> [IndexedApp] {
+        if snapshot == nil {
+            cacheLock.lock()
+            if let cached = allIndexedCache {
+                cacheLock.unlock()
+                return cached
+            }
+            cacheLock.unlock()
+        }
+
+        let targetSources = snapshot ?? sources
+        var combined: [IndexedApp] = []
+        for stored in targetSources {
+            combined.append(contentsOf: indexedApps(for: stored))
+        }
+
+        if snapshot == nil {
+            cacheLock.lock()
+            allIndexedCache = combined
+            cacheLock.unlock()
+        }
+        return combined
+    }
+
+    /// 纯值类型搜索过滤 (支持空格多关键词与相关度排序, 可安全在后台线程运行)。
+    static func filter(items: [IndexedApp], query: String, limit: Int? = 500) -> (matches: [IndexedApp], totalCount: Int) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else {
+            if let limit, items.count > limit {
+                return (Array(items.prefix(limit)), items.count)
+            }
+            return (items, items.count)
+        }
+
+        let tokens = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !tokens.isEmpty else {
+            return (items, items.count)
+        }
+
+        var scored: [(rank: Int, index: Int, item: IndexedApp)] = []
+        scored.reserveCapacity(min(items.count, 256))
+
+        let firstToken = tokens[0]
+        for (idx, item) in items.enumerated() {
+            var allMatched = true
+            for token in tokens {
+                if !item.searchHaystack.contains(token) {
+                    allMatched = false
+                    break
+                }
+            }
+            guard allMatched else { continue }
+
+            let rank: Int
+            if item.lowerName == trimmed {
+                rank = 0
+            } else if item.lowerName.hasPrefix(firstToken) {
+                rank = 1
+            } else if item.lowerName.contains(firstToken) {
+                rank = 2
+            } else if item.lowerBundleID.contains(firstToken) {
+                rank = 3
+            } else {
+                rank = 4
+            }
+            scored.append((rank, idx, item))
+        }
+
+        let totalCount = scored.count
+        scored.sort { lhs, rhs in
+            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
+            return lhs.index < rhs.index
+        }
+
+        if let limit, scored.count > limit {
+            return (scored.prefix(limit).map { $0.item }, totalCount)
+        }
+        return (scored.map { $0.item }, totalCount)
+    }
+
+    private func makeIndexedApp(_ app: StoreApp, sourceName: String, sourceURL: URL) -> IndexedApp {
+        let lowerName = app.name.lowercased()
+        let lowerBundle = app.bundleIdentifier.lowercased()
+        let lowerDev = (app.developerName ?? "").lowercased()
+        let lowerSub = (app.subtitle ?? "").lowercased()
+        let haystack = "\(lowerName)\n\(lowerBundle)\n\(lowerDev)\n\(lowerSub)"
+        return IndexedApp(
+            app: app,
+            sourceName: sourceName,
+            sourceURL: sourceURL,
+            lowerName: lowerName,
+            lowerBundleID: lowerBundle,
+            searchHaystack: haystack
+        )
+    }
+
+    private func invalidateCache(for url: URL) {
+        cacheLock.lock()
+        decodedCache.removeValue(forKey: url)
+        indexedCache.removeValue(forKey: url)
+        allIndexedCache = nil
+        cacheLock.unlock()
     }
 
     // MARK: - 增删与刷新 (对外异步接口, 结果统一回主线程)
@@ -101,6 +247,7 @@ final class SourceStore {
 
     func removeSource(url: URL) {
         sources.removeAll { $0.url == url }
+        invalidateCache(for: url)
         saveToDisk()
     }
 
@@ -142,6 +289,7 @@ final class SourceStore {
         let name = try validateAndExtractName(url: url, data: data)
         let stored = StoredSource(url: url, name: name, addedAt: Date(), cachedData: data)
         sources.append(stored)
+        invalidateCache(for: url)
         saveToDisk()
         return stored
     }
@@ -156,6 +304,7 @@ final class SourceStore {
         stored.name = name
         stored.cachedData = data
         sources[index] = stored
+        invalidateCache(for: url)
         saveToDisk()
         return stored
     }

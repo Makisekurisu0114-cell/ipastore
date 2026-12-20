@@ -1,16 +1,21 @@
 import UIKit
 
-/// 某个订阅源内的应用列表。
+/// 某个订阅源内的应用列表 (支持实时搜索过滤)。
 final class AppsViewController: UIViewController {
 
     /// 订阅源地址, 界面出现时以地址在 SourceStore 中取最新数据, 避免快照过期。
     private let sourceURL: URL
     private let sourceName: String
 
-    private var apps: [StoreApp] = []
+    private var allIndexedApps: [SourceStore.IndexedApp] = []
+    private var displayedApps: [SourceStore.IndexedApp] = []
+    private var totalMatchCount = 0
+    private var activeQuery = ""
+    private var searchTask: Task<Void, Never>?
     private var iconLoadTasks: [IndexPath: Task<Void, Never>] = [:]
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
+    private let searchController = UISearchController(searchResultsController: nil)
 
     private let emptyLabel: UILabel = {
         let label = UILabel()
@@ -35,6 +40,7 @@ final class AppsViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
+        setupSearchController()
         setupTableView()
         setupEmptyLabel()
         reloadFromStore()
@@ -47,11 +53,22 @@ final class AppsViewController: UIViewController {
 
     // MARK: - 界面搭建
 
+    private func setupSearchController() {
+        searchController.searchResultsUpdater = self
+        searchController.obscuresBackgroundDuringPresentation = false
+        searchController.hidesNavigationBarDuringPresentation = false
+        searchController.searchBar.placeholder = "搜索应用名称、包名或开发者"
+        navigationItem.searchController = searchController
+        navigationItem.hidesSearchBarWhenScrolling = false
+        definesPresentationContext = true
+    }
+
     private func setupTableView() {
         tableView.dataSource = self
         tableView.delegate = self
         tableView.register(AppCell.self, forCellReuseIdentifier: AppCell.reuseIdentifier)
         tableView.rowHeight = 68
+        tableView.keyboardDismissMode = .onDrag
         tableView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tableView)
 
@@ -74,7 +91,7 @@ final class AppsViewController: UIViewController {
         ])
     }
 
-    // MARK: - 数据
+    // MARK: - 数据与搜索
 
     private func reloadFromStore() {
         guard let stored = SourceStore.shared.source(with: sourceURL) else {
@@ -83,10 +100,56 @@ final class AppsViewController: UIViewController {
             return
         }
         title = stored.name
-        apps = SourceStore.shared.apps(for: stored)
-        emptyLabel.isHidden = !apps.isEmpty
-        tableView.isHidden = apps.isEmpty
-        tableView.reloadData()
+        allIndexedApps = SourceStore.shared.indexedApps(for: stored)
+        applyFilter(query: searchController.searchBar.text ?? "", debounce: false)
+    }
+
+    private func applyFilter(query: String, debounce: Bool) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        searchTask?.cancel()
+
+        if trimmed.isEmpty {
+            cancelAllIconTasks()
+            activeQuery = ""
+            displayedApps = allIndexedApps
+            totalMatchCount = allIndexedApps.count
+            updateEmptyState()
+            tableView.reloadData()
+            return
+        }
+
+        let snapshot = allIndexedApps
+        searchTask = Task { [weak self] in
+            if debounce {
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            let result = await Task.detached(priority: .userInitiated) {
+                SourceStore.filter(items: snapshot, query: trimmed, limit: 500)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.cancelAllIconTasks()
+            self.activeQuery = trimmed
+            self.displayedApps = result.matches
+            self.totalMatchCount = result.totalCount
+            self.updateEmptyState()
+            self.tableView.reloadData()
+        }
+    }
+
+    private func updateEmptyState() {
+        if allIndexedApps.isEmpty {
+            emptyLabel.text = "该订阅源暂无应用, 或尚未完成抓取\n可回到订阅源页下拉刷新"
+            emptyLabel.isHidden = false
+            tableView.isHidden = true
+        } else if displayedApps.isEmpty {
+            emptyLabel.text = "未找到匹配“\(activeQuery)”的应用"
+            emptyLabel.isHidden = false
+            tableView.isHidden = true
+        } else {
+            emptyLabel.isHidden = true
+            tableView.isHidden = false
+        }
     }
 
     private func cancelAllIconTasks() {
@@ -97,18 +160,37 @@ final class AppsViewController: UIViewController {
     }
 }
 
+// MARK: - UISearchResultsUpdating
+
+extension AppsViewController: UISearchResultsUpdating {
+    func updateSearchResults(for searchController: UISearchController) {
+        applyFilter(query: searchController.searchBar.text ?? "", debounce: true)
+    }
+}
+
 // MARK: - UITableViewDataSource & UITableViewDelegate
 
 extension AppsViewController: UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        apps.count
+        displayedApps.count
+    }
+
+    func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        guard !displayedApps.isEmpty else { return nil }
+        if activeQuery.isEmpty {
+            return "共 \(allIndexedApps.count) 个应用"
+        }
+        if totalMatchCount > displayedApps.count {
+            return "找到 \(totalMatchCount) 个结果（显示前 \(displayedApps.count) 个）"
+        }
+        return "找到 \(totalMatchCount) 个结果"
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: AppCell.reuseIdentifier,
                                                  for: indexPath) as! AppCell
-        let app = apps[indexPath.row]
+        let app = displayedApps[indexPath.row].app
 
         cell.nameLabel.text = app.name
         let details = [app.developerName, app.subtitle].compactMap { $0 }.filter { !$0.isEmpty }
@@ -130,8 +212,8 @@ extension AppsViewController: UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let app = apps[indexPath.row]
-        let detailViewController = AppDetailViewController(app: app, sourceName: sourceName)
+        let item = displayedApps[indexPath.row]
+        let detailViewController = AppDetailViewController(app: item.app, sourceName: sourceName)
         navigationController?.pushViewController(detailViewController, animated: true)
     }
 }
